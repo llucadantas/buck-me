@@ -39,4 +39,11 @@ public class TratadorGlobalExcecoes {
         problema.setTitle("Requisição Inválida");
         return problema;
     }
+
+    @ExceptionHandler(RecursoNaoEncontradoException.class)
+    public ProblemDetail tratarRecursoNaoEncontrado(RecursoNaoEncontradoException ex) {
+        ProblemDetail problema = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
+        problema.setTitle("Recurso Não Encontrado");
+        return problema;
+    }
 }

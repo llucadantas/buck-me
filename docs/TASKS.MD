@@ -14,7 +14,7 @@ Este documento detalha o backlog do **buck-me** ajustado para o MVP sem conexão
   - Pacotes definidos: `common` (`config/`, `exception/`), `cartoes` (`controller/`, `model/`, `service/`), `gastos` e `rendas`.
   - `TratadorGlobalExcecoes` configurado com `ProblemDetail` (RFC 7807).
   - Documentação `AGENTS.MD` e `docs/TASKS.MD` alinhadas ao MVP.
-- [ ] **F0.3 — Padronização de build e evolução futura de banco**
+- [x] **F0.3 — Padronização de build e evolução futura de banco**
   - **Detalhes**: adicionar Maven Wrapper (`mvnw` / `mvnw.cmd`) e, após o MVP em H2, preparar perfil `postgres` com `docker-compose.yml` e Flyway.
 
 ---
@@ -24,7 +24,7 @@ Este documento detalha o backlog do **buck-me** ajustado para o MVP sem conexão
 Objetivo: implementar as entidades simples do MVP, suas regras de negócio e todas as rotas REST para gerenciamento financeiro pessoal.
 
 ### 1.1 Feature de Cartões e Faturas (`cartoes/`)
-- [ ] **M1.1 — Modelagem e CRUD de Cartões (`Cartao`)**
+- [x] **M1.1 — Modelagem e CRUD de Cartões (`Cartao`)**
   - **Objetivo**: cadastrar e gerenciar cartões diretamente pela API sem dependência bancária.
   - **Detalhes**:
     - Entidade `Cartao` em `cartoes/model/`: `id`, `nome` (nome do cartão), `limite` (`BigDecimal`), `diaFechamento` (opcional), `diaVencimento` (opcional), `ativo`.
@@ -32,14 +32,14 @@ Objetivo: implementar as entidades simples do MVP, suas regras de negócio e tod
     - Rotas em `CartaoController`: `POST /api/cartoes`, `GET /api/cartoes`, `GET /api/cartoes/{id}`, `PUT /api/cartoes/{id}`, `DELETE /api/cartoes/{id}` (ou inativação).
     - Retornar junto o cálculo de **limite utilizado** (soma das faturas em aberto) e **limite disponível**.
 
-- [ ] **M1.2 — Modelagem e Rotas de Faturas (`Fatura`)**
+- [x] **M1.2 — Modelagem e Rotas de Faturas (`Fatura`)**
   - **Objetivo**: registrar e acompanhar todas as faturas de cada cartão por competência.
   - **Detalhes**:
     - Entidade `Fatura`: `id`, `cartao`, `competencia` (`YearMonth`), `valor` (`BigDecimal`), `dataVencimento` (`LocalDate`), `status` (`ABERTA`, `FECHADA`, `PAGA`).
     - Rotas para cadastrar/atualizar fatura de um cartão (`POST /api/cartoes/{cartaoId}/faturas`, `PUT /api/faturas/{id}`), marcar como paga (`PATCH /api/faturas/{id}/pagar`) e excluir.
     - Visão unificada de todas as faturas (`GET /api/faturas`) com filtros por `competencia`, `status` e `cartaoId`, incluindo totalizador geral do período.
 
-- [ ] **M1.3 — Testes da feature `cartoes`**
+- [x] **M1.3 — Testes da feature `cartoes`**
   - **Detalhes**: testes unitários de cálculo de limite disponível/utilizado e testes de integração das rotas de cartões e faturas com H2.
 
 ### 1.2 Feature de Gastos (`gastos/`)
