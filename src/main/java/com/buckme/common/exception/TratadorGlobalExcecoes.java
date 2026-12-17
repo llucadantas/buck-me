@@ -1,4 +1,4 @@
-package com.buckme.compartilhado.web;
+package com.buckme.common.exception;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;

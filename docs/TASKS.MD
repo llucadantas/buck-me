@@ -1,8 +1,8 @@
-# TASKS — Plano de Execução do Projeto `buck-me`
+# TASKS — Plano de Execução do Projeto `buck-me` (MVP)
 
-Este documento detalha o backlog do **buck-me** dividido nos três grandes momentos do projeto, precedidos pela base já estruturada na Fase 0.
+Este documento detalha o backlog do **buck-me** ajustado para o MVP sem conexão com bancos: todo o controle de **Cartões** (com limites e faturas), **Gastos** (mensais e sazonais) e **Rendas** (fixas e lucros sazonais) é feito diretamente pelas rotas da API e consumido pela interface web.
 
-> **Regra de trabalho**: todas as implementações devem seguir as diretrizes de arquitetura por feature, isolamento bancário e uso obrigatório da língua portuguesa no código definidas em [AGENTS.MD](../AGENTS.MD).
+> **Regra de trabalho**: todas as implementações devem seguir a estrutura de pacotes (`common`, `cartoes`, `gastos`, `rendas`) e o uso obrigatório da língua portuguesa no código definidos em [AGENTS.MD](../AGENTS.MD).
 
 ---
 
@@ -11,202 +11,103 @@ Este documento detalha o backlog do **buck-me** dividido nos três grandes momen
   - `pom.xml` configurado com `spring-boot-starter-parent:4.2.0`, Web, Validation, JPA, Actuator, H2 Console e Test.
   - `application.yml` configurado com H2 em memória (`jdbc:h2:mem:buckme`) e `open-in-view: false`.
 - [x] **F0.2 — Estrutura de pacotes por feature e regras**
-  - Pacotes `compartilhado`, `financas`, `cartoes` e `integracoes/bancos/nucleo`.
-  - Contratos iniciais (`ProvedorBancario`, `TransacaoNormalizada`, `FaturaNormalizada`) e `TratadorGlobalExcecoes` com `ProblemDetail`.
-  - Documentação de regras em `AGENTS.MD`.
-- [ ] **F0.3 — Padronização de build e perfil futuro PostgreSQL**
-  - **Detalhes**: adicionar Maven Wrapper (`mvnw` / `mvnw.cmd`) e preparar `application-postgres.yml` + `docker-compose.yml` + Flyway para quando o projeto sair do H2 em memória.
+  - Pacotes definidos: `common` (`config/`, `exception/`), `cartoes` (`controller/`, `model/`, `service/`), `gastos` e `rendas`.
+  - `TratadorGlobalExcecoes` configurado com `ProblemDetail` (RFC 7807).
+  - Documentação `AGENTS.MD` e `docs/TASKS.MD` alinhadas ao MVP.
+- [ ] **F0.3 — Padronização de build e evolução futura de banco**
+  - **Detalhes**: adicionar Maven Wrapper (`mvnw` / `mvnw.cmd`) e, após o MVP em H2, preparar perfil `postgres` com `docker-compose.yml` e Flyway.
 
 ---
 
-## Momento 1 — Conexão com os Bancos (`integracoes/bancos/`)
+## Momento 1 — Desenvolvimento da API Principal (`cartoes`, `gastos`, `rendas`)
 
-Objetivo: construir toda a camada de integração bancária de forma isolada, extensível e idempotente, garantindo que cada instituição viva em sua própria pasta e não vaze detalhes proprietários para o domínio.
+Objetivo: implementar as entidades simples do MVP, suas regras de negócio e todas as rotas REST para gerenciamento financeiro pessoal.
 
-### 1.1 Núcleo de Integrações (`integracoes/bancos/nucleo`)
-- [ ] **M1.1 — Registro e descoberta de provedores bancários**
-  - **Objetivo**: permitir que novos bancos sejam plugados apenas criando uma nova pasta em `integracoes/bancos/<banco>` implementando `ProvedorBancario`.
+### 1.1 Feature de Cartões e Faturas (`cartoes/`)
+- [ ] **M1.1 — Modelagem e CRUD de Cartões (`Cartao`)**
+  - **Objetivo**: cadastrar e gerenciar cartões diretamente pela API sem dependência bancária.
   - **Detalhes**:
-    - Criar `RegistroProvedoresBancarios` injetando `List<ProvedorBancario>` via Spring.
-    - Expor busca por `idProvedor()` com exceção de domínio clara caso um banco não seja encontrado.
-    - Garantir validação de unicidade de `idProvedor` na inicialização da aplicação.
+    - Entidade `Cartao` em `cartoes/model/`: `id`, `nome` (nome do cartão), `limite` (`BigDecimal`), `diaFechamento` (opcional), `diaVencimento` (opcional), `ativo`.
+    - DTOs em `record` com validação (`@NotBlank`, `@Positive`).
+    - Rotas em `CartaoController`: `POST /api/cartoes`, `GET /api/cartoes`, `GET /api/cartoes/{id}`, `PUT /api/cartoes/{id}`, `DELETE /api/cartoes/{id}` (ou inativação).
+    - Retornar junto o cálculo de **limite utilizado** (soma das faturas em aberto) e **limite disponível**.
 
-- [ ] **M1.2 — Gestão de conexões e credenciais bancárias**
-  - **Objetivo**: armazenar e gerenciar as conexões ativas do usuário com cada instituição.
+- [ ] **M1.2 — Modelagem e Rotas de Faturas (`Fatura`)**
+  - **Objetivo**: registrar e acompanhar todas as faturas de cada cartão por competência.
   - **Detalhes**:
-    - Criar entidade `ConexaoBancaria` (id, `idProvedor`, apelido, status `ATIVA`/`EXPIRADA`/`ERRO`, `ultimaSincronizacaoEm`, metadados não sensíveis).
-    - Criar camada de proteção/criptografia para tokens/chaves de acesso (nunca expor em logs ou respostas da API).
-    - Criar `RepositorioConexaoBancaria` e serviço público para ativar, pausar, atualizar credenciais e consultar status da conexão.
+    - Entidade `Fatura`: `id`, `cartao`, `competencia` (`YearMonth`), `valor` (`BigDecimal`), `dataVencimento` (`LocalDate`), `status` (`ABERTA`, `FECHADA`, `PAGA`).
+    - Rotas para cadastrar/atualizar fatura de um cartão (`POST /api/cartoes/{cartaoId}/faturas`, `PUT /api/faturas/{id}`), marcar como paga (`PATCH /api/faturas/{id}/pagar`) e excluir.
+    - Visão unificada de todas as faturas (`GET /api/faturas`) com filtros por `competencia`, `status` e `cartaoId`, incluindo totalizador geral do período.
 
-- [ ] **M1.3 — Serviço orquestrador de sincronização (`ServicoSincronizacaoBancaria`)**
-  - **Objetivo**: coordenar a busca de transações e faturas nos provedores e repassar dados normalizados para o restante do sistema.
+- [ ] **M1.3 — Testes da feature `cartoes`**
+  - **Detalhes**: testes unitários de cálculo de limite disponível/utilizado e testes de integração das rotas de cartões e faturas com H2.
+
+### 1.2 Feature de Gastos (`gastos/`)
+- [ ] **M1.4 — Modelagem e CRUD de Gastos (`Gasto`)**
+  - **Objetivo**: controlar despesas classificadas entre gastos mensais e gastos sazonais.
   - **Detalhes**:
-    - Implementar fluxo de sincronização por conexão ou para todas as conexões ativas.
-    - Definir janela padrão de busca (ex.: últimos 30 dias ou a partir de `ultimaSincronizacaoEm` com margem de segurança).
-    - Publicar eventos de domínio (`TransacoesSincronizadasEvento`, `FaturasSincronizadasEvento`) ou invocar contratos públicos sem acoplar o conector ao JPA de `financas`/`cartoes`.
-    - Registrar histórico/auditoria de execução (`ExecucaoSincronizacao`: início, fim, quantidade importada, status, mensagem de erro resumida).
+    - Entidade `Gasto` em `gastos/model/`: `id`, `descricao`, `valor` (`BigDecimal`), `data` (`LocalDate`), `competencia` (`YearMonth`), `tipo` (`TipoGasto`: `MENSAL`, `SAZONAL`), `observacao` (opcional).
+    - Rotas em `GastoController`: `POST /api/gastos`, `GET /api/gastos`, `GET /api/gastos/{id}`, `PUT /api/gastos/{id}`, `DELETE /api/gastos/{id}`.
+    - Filtros na listagem por `competencia` (ou `dataInicio`/`dataFim`) e `tipo` (`MENSAL` / `SAZONAL`), retornando também os totalizadores separados por tipo.
 
-- [ ] **M1.4 — Idempotência, resiliência e agendamento**
-  - **Objetivo**: impedir duplicidade de dados e lidar com instabilidades externas de APIs bancárias.
+- [ ] **M1.5 — Testes da feature `gastos`**
+  - **Detalhes**: testes unitários e de integração cobrindo criação, validação de valores e filtros/totalizadores por tipo (`MENSAL` vs `SAZONAL`).
+
+### 1.3 Feature de Rendas (`rendas/`)
+- [ ] **M1.6 — Modelagem e CRUD de Rendas (`Renda`)**
+  - **Objetivo**: controlar entradas classificadas entre renda fixa e lucros sazonais.
   - **Detalhes**:
-    - Garantir chave idempotente composta (`idProvedor` + `idExterno`) tanto para transações quanto para itens de fatura.
-    - Configurar timeouts, política de retry com backoff exponencial para erros transitórios (HTTP 429/5xx) e tratamento de token expirado.
-    - Criar job agendado (`@Scheduled`, configurável via `application.yml`) para sincronização periódica automática.
+    - Entidade `Renda` em `rendas/model/`: `id`, `descricao`, `valor` (`BigDecimal`), `data` (`LocalDate`), `competencia` (`YearMonth`), `tipo` (`TipoRenda`: `FIXA`, `LUCRO_SAZONAL`), `observacao` (opcional).
+    - Rotas em `RendaController`: `POST /api/rendas`, `GET /api/rendas`, `GET /api/rendas/{id}`, `PUT /api/rendas/{id}`, `DELETE /api/rendas/{id}`.
+    - Filtros na listagem por `competencia` (ou `dataInicio`/`dataFim`) e `tipo` (`FIXA` / `LUCRO_SAZONAL`), retornando os totalizadores por tipo.
 
-- [ ] **M1.5 — Testes do núcleo de integrações**
-  - **Detalhes**: testes unitários com `ProvedorBancario` falso/mockado cobrindo descoberta de provedores, idempotência de reprocessamento e registro de falhas.
+- [ ] **M1.7 — Testes da feature `rendas`**
+  - **Detalhes**: testes unitários e de integração cobrindo criação, validação e filtros/totalizadores por tipo (`FIXA` vs `LUCRO_SAZONAL`).
 
-### 1.2 Conectores por Instituição (`integracoes/bancos/<banco>/`)
-- [ ] **M1.6 — Definir arquitetura padrão de um conector bancário**
-  - **Objetivo**: estabelecer um modelo replicável para qualquer banco novo.
-  - **Detalhes** (estrutura interna de cada pasta `<banco>`):
-    - `ClienteHttp<Banco>`: comunicação HTTP (`RestClient`) com autenticação específica do banco.
-    - `Mapeador<Banco>`: *Anti-Corruption Layer* convertendo DTOs externos para `TransacaoNormalizada` e `FaturaNormalizada` (com `BigDecimal`, `LocalDate`, `YearMonth`).
-    - `Provedor<Banco>`: implementação de `ProvedorBancario`.
-    - `Configuracao<Banco>`: `@ConfigurationProperties` para URLs, timeouts e credenciais via variáveis de ambiente.
-
-- [ ] **M1.7 — Implementar conector do primeiro banco (ex.: `nubank/` ou `inter/`)**
+### 1.4 Visão Consolidada e Documentação da API
+- [ ] **M1.8 — Endpoint de Resumo Financeiro Mensal**
+  - **Objetivo**: consolidar em uma única consulta a saúde financeira do mês.
   - **Detalhes**:
-    - Implementar autenticação, busca de extrato/transações e busca de faturas de cartão.
-    - Criar testes unitários do `Mapeador` usando payloads JSON simulados (cenários de compra à vista, parcelada, estorno e fatura fechada/aberta).
+    - `GET /api/resumo?competencia=2026-12` retornando:
+      - Total de rendas (`FIXA`, `LUCRO_SAZONAL` e total geral).
+      - Total de gastos (`MENSAL`, `SAZONAL` e total geral).
+      - Total de faturas de cartões da competência (pagas e em aberto).
+      - Saldo líquido do mês (`totalRendas - totalGastos - totalFaturas`).
 
-- [ ] **M1.8 — Implementar conector do segundo banco (ex.: `itau/` ou `btg/`)**
-  - **Detalhes**: repetir o padrão isolado sem alterar nada em `nucleo`, validando na prática a extensibilidade da arquitetura.
-
-- [ ] **M1.9 — Importador fallback de arquivos (`integracoes/bancos/importador/`)**
-  - **Objetivo**: permitir importar transações e faturas de bancos sem API direta via arquivos OFX e CSV.
-  - **Detalhes**:
-    - Parser de CSV/OFX convertendo para `TransacaoNormalizada` e `FaturaNormalizada`.
-    - Geração determinística de `idExterno` (hash de data + descrição + valor) para manter idempotência em reimportações.
+- [ ] **M1.9 — Documentação OpenAPI / Swagger e CORS**
+  - **Detalhes**: adicionar `springdoc-openapi` para testar todas as rotas pelo navegador e configurar CORS em `common/config/` para o frontend.
 
 ---
 
-## Momento 2 — Desenvolvimento da API Principal (`financas/` e `cartoes/`)
+## Momento 2 — Tela (Interface Web)
 
-Objetivo: expor a API REST completa para controle financeiro pessoal e gerenciamento centralizado de cartões e faturas, consumindo os dados sincronizados dos bancos e permitindo lançamentos manuais.
+Objetivo: construir a interface visual para gerenciar cartões, faturas, gastos e rendas consumindo diretamente a API do `buck-me`.
 
-### 2.1 Feature de Finanças (`financas/`)
-- [ ] **M2.1 — Cadastro e gestão de Contas (`Conta`)**
+### 2.1 Setup do Frontend
+- [ ] **M2.1 — Inicializar projeto web e layout base**
   - **Detalhes**:
-    - Entidade `Conta` (id, nome, tipo `CORRENTE`/`POUPANCA`/`CARTEIRA`/`INVESTIMENTO`, instituição, saldoInicial `BigDecimal`, saldoAtual `BigDecimal`, idConexaoBancaria opcional, ativa).
-    - Endpoints REST: criar, listar, detalhar, atualizar e inativar conta.
+    - Criar aplicação frontend (ex.: React + TypeScript + Vite) consumindo a API REST.
+    - Estruturar menu de navegação (Dashboard, Cartões e Faturas, Gastos, Rendas) e tratamento amigável de erros (`ProblemDetail`).
 
-- [ ] **M2.2 — Gestão de Categorias (`Categoria`)**
+### 2.2 Telas do MVP
+- [ ] **M2.2 — Dashboard Financeiro**
   - **Detalhes**:
-    - Entidade `Categoria` (id, nome, tipo `RECEITA`/`DESPESA`, cor, icone).
-    - Endpoints REST para CRUD de categorias + carga inicial de categorias padrão para desenvolvimento.
+    - Seletor de mês/competência.
+    - Cards de resumo: Rendas (Fixas + Lucros Sazonais), Gastos (Mensais + Sazonais), Total de Faturas e Saldo Líquido.
+    - Visão rápida das faturas pendentes e principais gastos do mês.
 
-- [ ] **M2.3 — Transações Financeiras (`Transacao`)**
+- [ ] **M2.3 — Tela de Cartões e Faturas**
   - **Detalhes**:
-    - Entidade `Transacao` (id, conta, categoria, descricao, valor `BigDecimal`, data `LocalDate`, tipo `RECEITA`/`DESPESA`/`TRANSFERENCIA`, origem `MANUAL`/`SINCRONIZADA`, `idProvedor`, `idExterno`).
-    - Endpoints REST: criar lançamento manual, transferir entre contas (lançamento pareado débito/crédito), editar categoria/descrição, excluir e listar com paginação e filtros (`dataInicio`, `dataFim`, `contaId`, `categoriaId`, `tipo`).
-    - Atualização consistente de saldo da conta ao criar/editar/remover transações.
+    - Listagem dos cartões cadastrados com nome, limite total, limite utilizado (barra de progresso) e limite disponível.
+    - Formulário/modal para cadastrar ou editar cartão e lançar/atualizar faturas.
+    - Painel centralizado com todas as faturas filtráveis por competência e status (`ABERTA`, `FECHADA`, `PAGA`), com ação rápida de "Marcar como paga".
 
-- [ ] **M2.4 — Consolidação de Saldos e Extrato/Resumo Financeiro**
+- [ ] **M2.4 — Tela de Gastos**
   - **Detalhes**:
-    - Endpoint de resumo mensal (`GET /api/financas/resumo?competencia=2026-12`): saldo total consolidado, total de receitas, total de despesas, saldo do período e agrupamento por categoria.
+    - Listagem com abas ou filtro rápido entre **Todos**, **Gastos Mensais** e **Gastos Sazonais**.
+    - Totalizadores dinâmicos e modal simples de cadastro/edição/exclusão.
 
-- [ ] **M2.5 — Integração `integracoes` -> `financas`**
-  - **Detalhes**: consumidor de `TransacoesSincronizadasEvento` (ou serviço público de importação) que persiste novas transações respeitando idempotência e vincula à conta correspondente.
-
-### 2.2 Feature de Cartões de Crédito & Faturas (`cartoes/`)
-- [ ] **M2.6 — Cadastro de Cartões de Crédito (`CartaoCredito`)**
+- [ ] **M2.5 — Tela de Rendas**
   - **Detalhes**:
-    - Entidade `CartaoCredito` (id, nome, bandeira, ultimosQuatroDigitos, limiteTotal `BigDecimal`, diaFechamento, diaVencimento, contaPagamentoPadraoId, `idProvedor`, `idCartaoExterno`).
-    - Validações: `diaFechamento` e `diaVencimento` entre 1 e 31, limite positivo.
-    - Endpoints REST para CRUD de cartões com cálculo de limite utilizado e limite disponível.
-
-- [ ] **M2.7 — Lançamentos e Parcelamentos no Cartão (`CompraCartao` / `ItemFatura`)**
-  - **Detalhes**:
-    - Registrar compra à vista ou parcelada (`numeroParcelas >= 1`).
-    - Regra de cálculo de competência (`YearMonth`): compras após o `diaFechamento` caem na fatura da competência seguinte.
-    - Geração automática de todas as parcelas (`1/N` ... `N/N`) distribuídas nas competências futuras, tratando arredondamento de centavos com `RoundingMode.HALF_UP` (diferença de centavos ajustada na primeira ou última parcela de forma determinística).
-
-- [ ] **M2.8 — Consolidação e Ciclo de Vida de Faturas (`Fatura`)**
-  - **Detalhes**:
-    - Entidade `Fatura` (id, cartao, competencia `YearMonth`, dataFechamento, dataVencimento, valorTotal `BigDecimal`, status `ABERTA`/`FECHADA`/`PAGA`/`ATRASADA`, pagaEm).
-    - Recalcular `valorTotal` automaticamente a partir dos itens da competência.
-    - Transição automática de status conforme data de fechamento/vencimento.
-
-- [ ] **M2.9 — Visão Unificada de Todas as Faturas**
-  - **Objetivo**: atender ao requisito central de enxergar todas as faturas de todos os cartões em um único lugar.
-  - **Detalhes**:
-    - Endpoint `GET /api/faturas` com filtros por `competencia` (`YearMonth`), `status` e `cartaoId`.
-    - Retornar lista de faturas com dados resumidos do cartão + totalizador geral do período filtrado.
-    - Endpoint `GET /api/faturas/{id}` retornando o detalhamento completo com todos os itens/parcelas ordenados por data.
-
-- [ ] **M2.10 — Pagamento de Fatura Integrado a Finanças**
-  - **Detalhes**:
-    - Endpoint `POST /api/faturas/{id}/pagar` recebendo `contaId`, `dataPagamento` e `valorPago`.
-    - Alterar status da fatura para `PAGA` e disparar evento/chamada pública para registrar a despesa correspondente na conta selecionada em `financas`.
-
-- [ ] **M2.11 — Integração `integracoes` -> `cartoes`**
-  - **Detalhes**: processar `FaturaNormalizada` sincronizada dos bancos, criando/atualizando a fatura e seus `ItemFatura` sem duplicar lançamentos (`idProvedor` + `idExterno`).
-
-### 2.3 Endpoints de Conexão, Segurança e Documentação da API
-- [ ] **M2.12 — Endpoints de Conexões e Sincronização**
-  - **Detalhes**:
-    - `GET /api/integracoes/bancos`: listar bancos disponíveis.
-    - `POST /api/integracoes/conexoes` / `GET /api/integracoes/conexoes`: gerenciar conexões.
-    - `POST /api/integracoes/conexoes/{id}/sincronizar`: acionar sincronização manual e retornar resumo da execução.
-    - `POST /api/integracoes/importar`: upload de arquivo CSV/OFX.
-
-- [ ] **M2.13 — Documentação OpenAPI / Swagger e Segurança**
-  - **Detalhes**:
-    - Adicionar `springdoc-openapi` para documentação interativa da API.
-    - Configurar Spring Security + JWT (autenticação de usuário e proteção de endpoints) e CORS para o frontend.
-
-- [ ] **M2.14 — Suíte de Testes da API Principal**
-  - **Detalhes**:
-    - Testes unitários obrigatórios para regras de fechamento de fatura, parcelamento/arredondamento e cálculo de saldo.
-    - Testes de integração (`@WebMvcTest` / `@SpringBootTest`) com H2 cobrindo os fluxos principais de `financas`, `cartoes` e pagamento de fatura.
-
----
-
-## Momento 3 — Tela (Interface Web)
-
-Objetivo: construir a interface visual para acompanhar finanças, centralizar todas as faturas de cartões e gerenciar as conexões bancárias.
-
-### 3.1 Setup e Estrutura do Frontend
-- [ ] **M3.1 — Definir stack e inicializar projeto web**
-  - **Detalhes**:
-    - Escolher framework (ex.: React + TypeScript + Vite ou Next.js) em pasta dedicada (ex.: `frontend/`).
-    - Configurar cliente HTTP tipado para consumir a API do `buck-me`, tratamento global de `ProblemDetail` e armazenamento seguro de sessão/JWT.
-- [ ] **M3.2 — Layout base, navegação e autenticação**
-  - **Detalhes**:
-    - Telas de login/cadastro.
-    - Shell da aplicação com menu lateral (Dashboard, Faturas, Finanças/Transações, Cartões, Conexões Bancárias) e suporte responsivo (desktop e mobile).
-
-### 3.2 Telas Principais
-- [ ] **M3.3 — Dashboard Financeiro**
-  - **Detalhes**:
-    - Cards de resumo: saldo total nas contas, receitas do mês, despesas do mês e total de faturas abertas/fechadas no mês.
-    - Gráfico de despesas por categoria e linha do tempo de próximos vencimentos de faturas.
-    - Lista rápida das últimas transações.
-
-- [ ] **M3.4 — Tela Centralizada de Faturas de Cartões**
-  - **Objetivo**: visão única de todas as faturas de todos os cartões.
-  - **Detalhes**:
-    - Seletor de competência (mês/ano) com navegação rápida (< anterior | mês atual | próximo >).
-    - Filtros por cartão e status (`ABERTA`, `FECHADA`, `PAGA`, `ATRASADA`).
-    - Totalizador consolidado das faturas exibidas.
-    - Drawer/modal ou página de detalhe da fatura listando compras, parcelas (`2/10`) e botão **"Pagar Fatura"** (selecionando conta e data).
-
-- [ ] **M3.5 — Tela de Finanças (Contas, Transações e Categorias)**
-  - **Detalhes**:
-    - Visão de contas com saldo individual e opção de adicionar/editar conta.
-    - Extrato completo com filtros por período, conta, categoria e tipo, mais busca por descrição.
-    - Modal para lançamento manual de receita, despesa ou transferência entre contas.
-    - Tela/modal de gerenciamento de categorias.
-
-- [ ] **M3.6 — Tela de Cartões de Crédito**
-  - **Detalhes**:
-    - Listagem visual dos cartões com barra de progresso de limite utilizado vs disponível, dia de fechamento e dia de vencimento.
-    - Cadastro/edição de cartão e lançamento manual de compra (com simulação das parcelas antes de confirmar).
-
-- [ ] **M3.7 — Tela de Conexões Bancárias e Importação**
-  - **Detalhes**:
-    - Catálogo de bancos suportados com status da conexão (conectado, erro, não configurado).
-    - Fluxo para conectar/atualizar credenciais e vincular conta/cartão local.
-    - Botão **"Sincronizar agora"** com feedback de carregamento, data da última sincronização e histórico de execuções.
-    - Área de upload (drag-and-drop) para importação manual de arquivos CSV/OFX.
+    - Listagem com filtro entre **Todas**, **Renda Fixa** e **Lucros Sazonais**.
+    - Totalizadores dinâmicos e modal simples de cadastro/edição/exclusão.
